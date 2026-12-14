@@ -1,0 +1,64 @@
+name: Build MANA APK
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Prepare Android SDK
+        run: sdkmanager 'platforms;android-36' 'build-tools;36.0.0'
+      - name: Prepare MANA project
+        run: |
+          mkdir -p www
+          unzip -q MANA-iOS-Emoji-v2.zip -d www
+          test -f www/index.html
+          test -f www/assets/emojis/emoji-engine.js
+          npm init -y
+          npm install --save-exact @capacitor/core@8.7.0 @capacitor/android@8.7.0 @capacitor/cli@8.7.0 @fontsource-variable/vazirmatn@5.2.8 @fortawesome/fontawesome-free@6.4.0
+          mkdir -p www/assets/fonts/vazirmatn www/assets/fontawesome
+          cp -r node_modules/@fontsource-variable/vazirmatn/files www/assets/fonts/vazirmatn/
+          cp node_modules/@fontsource-variable/vazirmatn/index.css www/assets/fonts/vazirmatn/index.css
+          sed -i 's/Vazirmatn Variable/Vazirmatn/g' www/assets/fonts/vazirmatn/index.css
+          cp -r node_modules/@fortawesome/fontawesome-free/css node_modules/@fortawesome/fontawesome-free/webfonts www/assets/fontawesome/
+          cp node_modules/@fontsource-variable/vazirmatn/LICENSE www/assets/fonts/vazirmatn/
+          cp node_modules/@fortawesome/fontawesome-free/LICENSE.txt www/assets/fontawesome/
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          p = Path('www/index.html')
+          s = p.read_text(encoding='utf-8')
+          s = re.sub(r'<link[^>]+href="https://fonts\.(?:googleapis|gstatic)\.com[^" ]*"[^>]*>', '', s)
+          s = s.replace('https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css', 'assets/fontawesome/css/all.min.css')
+          s = s.replace('</head>', '<link rel="stylesheet" href="assets/fonts/vazirmatn/index.css">\n</head>', 1)
+          p.write_text(s, encoding='utf-8')
+          PY
+          cat > capacitor.config.json <<'JSON'
+          {"appId":"com.mana.study","appName":"MANA","webDir":"www","server":{"androidScheme":"https","cleartext":false}}
+          JSON
+          npx cap add android
+          npx cap sync android
+      - name: Build test APK
+        run: |
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon
+          mkdir -p ../output
+          cp app/build/outputs/apk/debug/app-debug.apk ../output/MANA.apk
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: MANA-Android-APK
+          path: output/MANA.apk
+          if-no-files-found: error
+
