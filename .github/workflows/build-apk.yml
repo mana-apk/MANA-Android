@@ -1,4 +1,4 @@
-name: Build MANA APK
+name: Build MANA APK V11
 
 on:
   workflow_dispatch:
@@ -10,50 +10,36 @@ jobs:
   build:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
-
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
-
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
           node-version: '22'
-
       - name: Setup Java
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '21'
-
       - name: Setup Android SDK
         uses: android-actions/setup-android@v4
-
       - name: Prepare Android SDK
+        run: sdkmanager "platforms;android-36" "build-tools;36.0.0"
+      - name: Prepare MANA project and test reminder policy
         run: |
-          sdkmanager "platforms;android-36" "build-tools;36.0.0"
-
-      - name: Prepare MANA project
-        run: |
-          echo "cea4cbf940abf0a2f09ca5106d8ed0b3c8e8870a9ec6e2695ad09a49f9276658  MANA-iOS-Emoji-v10-Window-Fix.zip" | sha256sum -c -
+          echo "1dad3325ad9337cd3bc33b30122669243a93ba5bfabbadda10787c9cda201ade  MANA-iOS-Emoji-v11-Smart-Notifications.zip" | sha256sum -c -
           mkdir -p www
-
-          unzip -q MANA-iOS-Emoji-v10-Window-Fix.zip -d www
-
-          test -f www/index.html
-          test -f www/assets/notifications/mana-notifications.js
-          test -f www/native/android/install.py
-          test -f www/native/android/fix_window.py
-          test -f www/assets/emojis/emoji-engine.js
-          test -f www/assets/branding/logo-m.png
-          test -f www/assets/branding/app-icon.png
-          test -f www/assets/branding/app-icon-square.png
-          test -f www/assets/mascot/buddy-idle.png
-          test -f www/assets/mascot/buddy-focus.png
-          test -f www/assets/mascot/buddy-wave.webm
-
+          unzip -q MANA-iOS-Emoji-v11-Smart-Notifications.zip -d www
+          for file in index.html assets/notifications/mana-notifications.js native/android/install.py native/android/fix_window.py native/android/ManaReminderPolicy.java assets/emojis/emoji-engine.js assets/branding/logo-m.png assets/branding/app-icon.png assets/branding/app-icon-square.png assets/mascot/buddy-idle.png assets/mascot/buddy-focus.png assets/mascot/buddy-wave.webm; do
+            test -f "www/$file"
+          done
+          node --check www/assets/notifications/mana-notifications.js
+          node www/native/android/tests/study-progress.test.cjs
+          mkdir -p /tmp/mana-tests
+          javac -encoding UTF-8 -d /tmp/mana-tests www/native/android/ManaReminderPolicy.java www/native/android/tests/ManaReminderPolicyTest.java
+          java -cp /tmp/mana-tests com.mana.study.ManaReminderPolicyTest
           npm init -y
-
           npm install --save-exact \
             @capacitor/core@8.7.0 \
             @capacitor/app@8.0.0 \
@@ -61,92 +47,49 @@ jobs:
             @capacitor/cli@8.7.0 \
             @fontsource-variable/vazirmatn@5.2.8 \
             @fortawesome/fontawesome-free@6.4.0
-
-          mkdir -p www/assets/fonts/vazirmatn
-          mkdir -p www/assets/fontawesome
-
+          mkdir -p www/assets/fonts/vazirmatn www/assets/fontawesome
           cp -r node_modules/@fontsource-variable/vazirmatn/files www/assets/fonts/vazirmatn/
-
           cp node_modules/@fontsource-variable/vazirmatn/index.css www/assets/fonts/vazirmatn/index.css
-
           sed -i 's/Vazirmatn Variable/Vazirmatn/g' www/assets/fonts/vazirmatn/index.css
-
           cp -r node_modules/@fortawesome/fontawesome-free/css node_modules/@fortawesome/fontawesome-free/webfonts www/assets/fontawesome/
-
           cp node_modules/@fontsource-variable/vazirmatn/LICENSE www/assets/fonts/vazirmatn/
-
           cp node_modules/@fortawesome/fontawesome-free/LICENSE.txt www/assets/fontawesome/
-
           python3 - <<'PY'
           from pathlib import Path
           import re
-
           p = Path('www/index.html')
           s = p.read_text(encoding='utf-8')
-
           s = re.sub(r'<link[^>]+href="https://fonts\.(?:googleapis|gstatic)\.com[^" ]*"[^>]*>', '', s)
-
-          s = s.replace(
-              'https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css',
-              'assets/fontawesome/css/all.min.css'
-          )
-
-          s = s.replace('href="assets/fontawesome/css/all.min.css" media="print" onload="this.media=\'all\'"',
-                        'href="assets/fontawesome/css/all.min.css"')
-
-          s = s.replace(
-              '</head>',
-              '<link rel="stylesheet" href="assets/fonts/vazirmatn/index.css">\n</head>',
-              1
-          )
-
-          assert 'viewport-fit=cover' in s and 'id="mana-edge-to-edge"' in s, 'Edge-to-edge layout missing'
-          assert 'id="mana-performance-v5"' in s, 'V5 performance patch missing'
-          assert 'id="mana-study-session-v6"' in s and 'id="mana-study-session-modal"' in s, 'V6 study session patch missing'
-          assert 'id="mana-profile-navigation-v7"' in s and "app.addListener('backButton'" in s, 'V7 profile/navigation missing'
-          assert 'id="mana-auth-window-v10"' in s and 'syncManaAuthViewport' in s, 'V10 auth viewport fix missing'
-          assert 'id="mana-compact-pages-v8"' in s, 'V8 compact UI missing'
-          assert 'modal-input-profile-avatar' not in s, 'Old avatar field remains'
-          assert 'id="mana-startup"' in s, 'V3 web splash missing'
-          assert 'assets/branding/logo-m.png' in s, 'V3 logo missing'
-
+          s = s.replace('https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css', 'assets/fontawesome/css/all.min.css')
+          s = s.replace('href="assets/fontawesome/css/all.min.css" media="print" onload="this.media=\'all\'"', 'href="assets/fontawesome/css/all.min.css"')
+          s = s.replace('</head>', '<link rel="stylesheet" href="assets/fonts/vazirmatn/index.css">\n</head>', 1)
+          for token in ['viewport-fit=cover','id="mana-edge-to-edge"','id="mana-performance-v5"','id="mana-study-session-v6"','id="mana-study-session-modal"','id="mana-profile-navigation-v7"',"app.addListener('backButton'",'id="mana-auth-window-v10"','syncManaAuthViewport','id="mana-compact-pages-v8"','id="mana-startup"','assets/branding/logo-m.png','manaNoticeTest()','id="mana-notice-diagnostics"']:
+              assert token in s, 'Missing feature: '+token
+          assert 'modal-input-profile-avatar' not in s
           p.write_text(s, encoding='utf-8')
           PY
-
           cat > capacitor.config.json <<'JSON'
           {
             "appId": "com.mana.study",
             "appName": "MANA",
             "webDir": "www",
-            "server": {
-              "androidScheme": "https",
-              "cleartext": false
-            },
+            "server": {"androidScheme": "https", "cleartext": false},
             "plugins": {
-              "App": { "disableBackButtonHandler": false },
-              "SystemBars": {
-                "insetsHandling": "css",
-                "initialViewportFitValueHint": "cover",
-                "style": "LIGHT",
-                "hidden": false
-              }
+              "App": {"disableBackButtonHandler": false},
+              "SystemBars": {"insetsHandling": "css", "initialViewportFitValueHint": "cover", "style": "LIGHT", "hidden": false}
             }
           }
           JSON
-
           npx cap add android
           npx cap sync android
-
       - name: Generate MANA launcher icon and native splash
         run: |
           python3 -m venv .mana-branding-venv
           .mana-branding-venv/bin/python -m pip install Pillow==11.3.0
-
           .mana-branding-venv/bin/python - <<'PY'
           from pathlib import Path
           from PIL import Image, ImageDraw
           import xml.etree.ElementTree as ET
-
           src = Path('www/assets/branding')
           res = Path('android/app/src/main/res')
           bg = '#B9A1E9'
@@ -154,12 +97,7 @@ jobs:
           mark = Image.open(src / 'logo-m.png').convert('RGBA')
           mark = mark.crop(mark.getbbox())
           lanczos = Image.Resampling.LANCZOS
-
-          # Legacy launcher icons and round icons at all Android densities.
-          # Adaptive artwork is inset, with edge pixels extended to fill
-          # the entire layer, so common launcher masks retain the M.
-          n = 1024
-          inner = 800
+          n, inner = 1024, 800
           pad = (n - inner) // 2
           center = artwork.resize((inner, inner), lanczos)
           adaptive = Image.new('RGB', (n, n))
@@ -167,93 +105,60 @@ jobs:
           adaptive.paste(center.crop((0, 0, 1, inner)).resize((pad, inner)), (0, pad))
           adaptive.paste(center.crop((inner-1, 0, inner, inner)).resize((pad, inner)), (pad+inner, pad))
           adaptive.paste(adaptive.crop((0, pad, n, pad+1)).resize((n, pad)), (0, 0))
-          adaptive.paste(adaptive.crop((0, pad+inner-1, n, pad+inner)).resize((n, pad)), (0, pad+inner))
-
-          for density, icon_px, layer_px in [
-              ('mdpi', 48, 108), ('hdpi', 72, 162),
-              ('xhdpi', 96, 216), ('xxhdpi', 144, 324),
-              ('xxxhdpi', 192, 432)
-          ]:
+          adaptive.paste(adaptive.crop((0, pad+inner-1, n, pad+inner)).resize((n, pad+inner)), (0, pad+inner))
+          for density, icon_px, layer_px in [('mdpi',48,108),('hdpi',72,162),('xhdpi',96,216),('xxhdpi',144,324),('xxxhdpi',192,432)]:
               folder = res / ('mipmap-' + density)
               folder.mkdir(parents=True, exist_ok=True)
-              icon = artwork.resize((icon_px, icon_px), lanczos)
-              icon.save(folder / 'ic_launcher.png')
+              artwork.resize((icon_px, icon_px), lanczos).save(folder / 'ic_launcher.png')
               large = artwork.convert('RGBA').resize((icon_px*4, icon_px*4), lanczos)
               mask = Image.new('L', large.size, 0)
-              ImageDraw.Draw(mask).ellipse((0, 0, large.width-1, large.height-1), fill=255)
+              ImageDraw.Draw(mask).ellipse((0,0,large.width-1,large.height-1), fill=255)
               large.putalpha(mask)
-              large.resize((icon_px, icon_px), lanczos).save(folder / 'ic_launcher_round.png')
-              adaptive.resize((layer_px, layer_px), lanczos).save(folder / 'ic_launcher_foreground.png')
-
-          # Replace adaptive icon XML and reference a branded fallback color.
+              large.resize((icon_px,icon_px),lanczos).save(folder / 'ic_launcher_round.png')
+              adaptive.resize((layer_px,layer_px),lanczos).save(folder / 'ic_launcher_foreground.png')
           anydpi = res / 'mipmap-anydpi-v26'
           anydpi.mkdir(parents=True, exist_ok=True)
           adaptive_xml = '''<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
               <background android:drawable="@color/mana_splash_background" />
               <foreground android:drawable="@mipmap/ic_launcher_foreground" />
           </adaptive-icon>'''
-          for name in ('ic_launcher.xml', 'ic_launcher_round.xml'):
+          for name in ('ic_launcher.xml','ic_launcher_round.xml'):
               (anydpi / name).write_text(adaptive_xml, encoding='utf-8')
-
-          # Android 12+ expects a centered icon inside a circular safe zone.
-          # 150 dp max artwork width on a transparent 288 dp canvas.
-          for density, scale in [('mdpi', 1), ('hdpi', 1.5), ('xhdpi', 2), ('xxhdpi', 3), ('xxxhdpi', 4)]:
+          for density,scale in [('mdpi',1),('hdpi',1.5),('xhdpi',2),('xxhdpi',3),('xxxhdpi',4)]:
               folder = res / ('drawable-' + density)
               folder.mkdir(parents=True, exist_ok=True)
-              size = int(288 * scale)
-              width = int(150 * scale)
-              height = round(width * mark.height / mark.width)
-              logo = mark.resize((width, height), lanczos)
-              canvas = Image.new('RGBA', (size, size), (0, 0, 0, 0))
-              canvas.alpha_composite(logo, ((size-width)//2, (size-height)//2))
+              size,width = int(288*scale),int(150*scale)
+              height = round(width*mark.height/mark.width)
+              logo = mark.resize((width,height),lanczos)
+              canvas = Image.new('RGBA',(size,size),(0,0,0,0))
+              canvas.alpha_composite(logo,((size-width)//2,(size-height)//2))
               canvas.save(folder / 'mana_splash_mark.png')
-
           values = res / 'values'
-          (values / 'mana_branding.xml').write_text(
-              '<resources><color name="mana_splash_background">' + bg + '</color></resources>',
-              encoding='utf-8'
-          )
-
-          # Update the launch theme in the Capacitor 8 Android template.
+          (values / 'mana_branding.xml').write_text('<resources><color name="mana_splash_background">'+bg+'</color></resources>',encoding='utf-8')
           styles = values / 'styles.xml'
           tree = ET.parse(styles)
-          root = tree.getroot()
-          launch = root.find("style[@name='AppTheme.NoActionBarLaunch']")
-          if launch is None:
-              raise RuntimeError('Capacitor launch theme not found')
-          launch.set('parent', 'Theme.SplashScreen')
+          launch = tree.getroot().find("style[@name='AppTheme.NoActionBarLaunch']")
+          assert launch is not None, 'Capacitor launch theme not found'
+          launch.set('parent','Theme.SplashScreen')
           for item in list(launch):
-              if item.get('name') in {
-                  'android:background', 'android:windowBackground',
-                  'windowSplashScreenBackground', 'windowSplashScreenAnimatedIcon',
-                  'postSplashScreenTheme'
-              }:
+              if item.get('name') in {'android:background','android:windowBackground','windowSplashScreenBackground','windowSplashScreenAnimatedIcon','postSplashScreenTheme'}:
                   launch.remove(item)
-          for name, value in {
-              'windowSplashScreenBackground': '@color/mana_splash_background',
-              'windowSplashScreenAnimatedIcon': '@drawable/mana_splash_mark',
-              'postSplashScreenTheme': '@style/AppTheme.NoActionBar'
-          }.items():
-              ET.SubElement(launch, 'item', {'name': name}).text = value
-          ET.indent(tree, space='    ')
-          tree.write(styles, encoding='utf-8', xml_declaration=True)
-          print('MANA launcher icon and native splash generated successfully.')
+          for name,value in {'windowSplashScreenBackground':'@color/mana_splash_background','windowSplashScreenAnimatedIcon':'@drawable/mana_splash_mark','postSplashScreenTheme':'@style/AppTheme.NoActionBar'}.items():
+              ET.SubElement(launch,'item',{'name':name}).text=value
+          ET.indent(tree,space='    ')
+          tree.write(styles,encoding='utf-8',xml_declaration=True)
           PY
-
       - name: Enable MANA Android edge-to-edge
         run: |
           python3 - <<'PY'
           from pathlib import Path
           import xml.etree.ElementTree as ET
-
           main = Path('android/app/src/main/java/com/mana/study/MainActivity.java')
           assert 'extends BridgeActivity' in main.read_text(), 'Unexpected Activity template'
           main.write_text('''package com.mana.study;
-
           import android.os.Bundle;
           import androidx.activity.EdgeToEdge;
           import com.getcapacitor.BridgeActivity;
-
           public class MainActivity extends BridgeActivity {
               @Override
               public void onCreate(Bundle savedInstanceState) {
@@ -261,140 +166,100 @@ jobs:
                   super.onCreate(savedInstanceState);
               }
           }
-          ''', encoding='utf-8')
-
-          # Match the web background when older WebViews need native inset padding.
-          styles = Path('android/app/src/main/res/values/styles.xml')
-          tree = ET.parse(styles)
-          theme = tree.getroot().find("style[@name='AppTheme.NoActionBar']")
-          assert theme is not None, 'Missing app theme'
-          for name, value in {
-              'android:windowBackground': '#F3EFFB',
-              'android:windowLightStatusBar': 'true',
-              'android:windowLightNavigationBar': 'true'
-          }.items():
+          ''',encoding='utf-8')
+          styles=Path('android/app/src/main/res/values/styles.xml')
+          tree=ET.parse(styles)
+          theme=tree.getroot().find("style[@name='AppTheme.NoActionBar']")
+          assert theme is not None
+          for name,value in {'android:windowBackground':'#F3EFFB','android:windowLightStatusBar':'true','android:windowLightNavigationBar':'true'}.items():
               for item in list(theme):
-                  if item.get('name') == name:
-                      theme.remove(item)
-              ET.SubElement(theme, 'item', {'name': name}).text = value
-          ET.indent(tree, space='    ')
-          tree.write(styles, encoding='utf-8', xml_declaration=True)
+                  if item.get('name')==name: theme.remove(item)
+              ET.SubElement(theme,'item',{'name':name}).text=value
+          ET.indent(tree,space='    ')
+          tree.write(styles,encoding='utf-8',xml_declaration=True)
           PY
-
-      - name: Install native notification bridge
+      - name: Install V11 notification bridge and preserve V10 window fixes
         run: |
           python3 www/native/android/install.py
           python3 www/native/android/fix_window.py
           rm -rf www/native
           npx cap sync android
-
       - name: Build test APK
         run: |
           cd android
           chmod +x gradlew
           ./gradlew assembleDebug --no-daemon
-
           mkdir -p ../output
-
-          cp app/build/outputs/apk/debug/app-debug.apk ../output/MANA-V10-WINDOW-FIX.apk
-          test -s ../output/MANA-V10-WINDOW-FIX.apk
-
-      - name: Verify branding, edge-to-edge and notifications INSIDE final APK
+          cp app/build/outputs/apk/debug/app-debug.apk ../output/MANA-V11-SMART-NOTIFICATIONS.apk
+          test -s ../output/MANA-V11-SMART-NOTIFICATIONS.apk
+      - name: Verify branding, edge-to-edge and smart notifications inside final APK
         run: |
           .mana-branding-venv/bin/python - <<'PY'
           from pathlib import Path
           from zipfile import ZipFile
           from io import BytesIO
-          import hashlib
-          import re
+          import hashlib, re, json
           from PIL import Image, ImageChops
-
-          apk = Path('output/MANA-V10-WINDOW-FIX.apk')
-          www = Path('www')
-          res = Path('android/app/src/main/res')
-
+          apk=Path('output/MANA-V11-SMART-NOTIFICATIONS.apk')
+          www=Path('www')
+          res=Path('android/app/src/main/res')
           with ZipFile(apk) as z:
-              names = z.namelist()
-              for rel in ['index.html', 'assets/notifications/mana-notifications.js', 'assets/notifications/mana-notifications.css', 'assets/emojis/emoji-engine.js',
-                          'assets/mascot/buddy-idle.png', 'assets/mascot/buddy-focus.png',
-                          'assets/mascot/buddy-wave.webm', 'assets/branding/logo-m.png',
-                          'assets/branding/app-icon.png',
-                          'assets/branding/app-icon-square.png']:
-                  entry = 'assets/public/' + rel
-                  if z.read(entry) != (www / rel).read_bytes():
-                      raise RuntimeError('Packaged file mismatch: ' + entry)
-                  print('VERIFIED:', entry)
-
-              import json
-              config = json.loads(z.read('assets/capacitor.config.json'))
+              names=z.namelist()
+              for rel in ['index.html','assets/notifications/mana-notifications.js','assets/notifications/mana-notifications.css','assets/emojis/emoji-engine.js','assets/mascot/buddy-idle.png','assets/mascot/buddy-focus.png','assets/mascot/buddy-wave.webm','assets/branding/logo-m.png','assets/branding/app-icon.png','assets/branding/app-icon-square.png']:
+                  entry='assets/public/'+rel
+                  assert z.read(entry)==(www/rel).read_bytes(), 'Packaged file mismatch: '+entry
+                  print('VERIFIED:',entry)
+              config=json.loads(z.read('assets/capacitor.config.json'))
+              assert config['appId']=='com.mana.study' and config['server']['androidScheme']=='https'
               assert config['plugins']['App']['disableBackButtonHandler'] is False
-              native_plugins = json.loads(z.read('assets/capacitor.plugins.json'))
-              assert any(p.get('classpath') == 'com.capacitorjs.plugins.app.AppPlugin' for p in native_plugins), 'Native App plugin not packaged'
-              bars = config['plugins']['SystemBars']
-              assert bars['insetsHandling'] == 'css' and bars['initialViewportFitValueHint'] == 'cover' and bars['hidden'] is False
-              dex = [z.read(n) for n in names if re.fullmatch(r'classes[0-9]*\.dex', n)]
-              for cls in ('ManaNotifications', 'ManaNotificationsPlugin', 'ManaNotificationReceiver'):
-                  assert any(('Lcom/mana/study/' + cls + ';').encode() in d for d in dex), 'Native class missing: ' + cls
-              assert 'assets/public/native/android/install.py' not in names, 'Native source leaked into web assets'
-              html = z.read('assets/public/index.html').decode('utf-8')
-              assert 'id="mana-notifications-v9"' in html and 'manaInstallNativeNotifications()' in html
-              assert 'id="mana-auth-window-v10"' in html and 'syncManaAuthViewport' in html
-
+              plugins=json.loads(z.read('assets/capacitor.plugins.json'))
+              assert any(p.get('classpath')=='com.capacitorjs.plugins.app.AppPlugin' for p in plugins)
+              bars=config['plugins']['SystemBars']
+              assert bars['insetsHandling']=='css' and bars['initialViewportFitValueHint']=='cover' and bars['hidden'] is False
+              dex=[z.read(n) for n in names if re.fullmatch(r'classes[0-9]*\.dex',n)]
+              for cls in ('ManaNotifications','ManaNotificationsPlugin','ManaNotificationReceiver','ManaReminderPolicy'):
+                  assert any(('Lcom/mana/study/'+cls+';').encode() in d for d in dex), 'Native class missing: '+cls
+              for token in (b'studyProgress',b'testReminder',b'progress_v11',b'due_v11_'):
+                  assert any(token in d for d in dex), 'V11 native token missing: '+str(token)
+              assert not any(n.startswith('assets/public/native/') for n in names), 'Native source leaked'
+              html=z.read('assets/public/index.html').decode('utf-8')
               assert 'modal-input-profile-avatar' not in html
-              for token in ['id="mana-compact-pages-v8"', 'id="mana-profile-navigation-v7"', "app.addListener('backButton'", 'mana-dialog-header', 'id="mana-startup"', 'assets/branding/logo-m.png',
-                            'rel="icon"', 'viewport-fit=cover', 'id="mana-edge-to-edge"',
-                            'id="mana-performance-v5"', 'id="mana-study-session-v6"',
-                            'id="mana-study-session-modal"', 'finishTimerAndLog()', 'finishStopwatchAndLog()']:
-                  if token not in html:
-                      raise RuntimeError('Missing HTML branding: ' + token)
-
-              for density in ['mdpi', 'hdpi', 'xhdpi', 'xxhdpi', 'xxxhdpi']:
-                  for kind, filenames in [
-                      ('mipmap', ['ic_launcher.png', 'ic_launcher_round.png',
-                                  'ic_launcher_foreground.png']),
-                      ('drawable', ['mana_splash_mark.png'])
-                  ]:
-                      for filename in filenames:
-                          pattern = (r'res/' + kind + '-' + density +
-                                     r'(?:-v[0-9]+)?/' + re.escape(filename))
-                          matches = [n for n in names if re.fullmatch(pattern, n)]
-                          if len(matches) != 1:
-                              raise RuntimeError('Missing or ambiguous APK resource: ' + pattern)
-                          actual = Image.open(BytesIO(z.read(matches[0]))).convert('RGBA')
-                          expected = Image.open(res / (kind + '-' + density) / filename).convert('RGBA')
-                          if actual.size != expected.size:
-                              raise RuntimeError('Incorrect image size: ' + matches[0])
-                          # Compare visible pixels, ignoring RGB values hidden by transparency.
+              for token in ['id="mana-notifications-v9"','manaInstallNativeNotifications()','id="mana-auth-window-v10"','syncManaAuthViewport','id="mana-compact-pages-v8"','id="mana-profile-navigation-v7"',"app.addListener('backButton'",'mana-dialog-header','id="mana-startup"','assets/branding/logo-m.png','rel="icon"','viewport-fit=cover','id="mana-edge-to-edge"','id="mana-performance-v5"','id="mana-study-session-v6"','id="mana-study-session-modal"','finishTimerAndLog()','finishStopwatchAndLog()','manaNoticeTest()','id="mana-notice-diagnostics"']:
+                  assert token in html, 'Missing HTML feature: '+token
+              bridge=z.read('assets/public/assets/notifications/mana-notifications.js').decode('utf-8')
+              assert 'studyProgress' in bridge and 'goalSeconds' in bridge and 'manaNoticeTest' in bridge
+              for density in ['mdpi','hdpi','xhdpi','xxhdpi','xxxhdpi']:
+                  for kind,files in [('mipmap',['ic_launcher.png','ic_launcher_round.png','ic_launcher_foreground.png']),('drawable',['mana_splash_mark.png'])]:
+                      for filename in files:
+                          pattern=r'res/'+kind+'-'+density+r'(?:-v[0-9]+)?/'+re.escape(filename)
+                          matches=[n for n in names if re.fullmatch(pattern,n)]
+                          assert len(matches)==1, 'Missing or ambiguous APK resource: '+pattern
+                          actual=Image.open(BytesIO(z.read(matches[0]))).convert('RGBA')
+                          expected=Image.open(res/(kind+'-'+density)/filename).convert('RGBA')
+                          assert actual.size==expected.size, 'Wrong image size: '+matches[0]
                           def visible(img):
-                              bg = Image.new('RGBA', img.size, (255, 255, 255, 255))
-                              return Image.alpha_composite(bg, img).convert('RGB')
-                          if ImageChops.difference(visible(actual), visible(expected)).getbbox():
-                              raise RuntimeError('Wrong branding pixels: ' + matches[0])
-                          if ImageChops.difference(actual.getchannel('A'), expected.getchannel('A')).getbbox():
-                              raise RuntimeError('Wrong image alpha: ' + matches[0])
-                          print('VERIFIED:', matches[0])
-
-          digest = hashlib.sha256(apk.read_bytes()).hexdigest()
-          print('VERIFIED APK SHA-256:', digest)
-          Path('output/MANA-V10-WINDOW-FIX.sha256').write_text(
-              digest + '  MANA-V10-WINDOW-FIX.apk\n', encoding='utf-8')
+                              return Image.alpha_composite(Image.new('RGBA',img.size,(255,255,255,255)),img).convert('RGB')
+                          assert not ImageChops.difference(visible(actual),visible(expected)).getbbox(), 'Wrong branding pixels: '+matches[0]
+                          assert not ImageChops.difference(actual.getchannel('A'),expected.getchannel('A')).getbbox(), 'Wrong image alpha: '+matches[0]
+                          print('VERIFIED:',matches[0])
+          digest=hashlib.sha256(apk.read_bytes()).hexdigest()
+          print('VERIFIED APK SHA-256:',digest)
+          Path('output/MANA-V11-SMART-NOTIFICATIONS.sha256').write_text(digest+'  MANA-V11-SMART-NOTIFICATIONS.apk\n',encoding='utf-8')
           PY
-
       - name: Verify native notification manifest
         run: |
-          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump xmltree output/MANA-V10-WINDOW-FIX.apk AndroidManifest.xml > /tmp/mana-manifest.txt
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump xmltree output/MANA-V11-SMART-NOTIFICATIONS.apk AndroidManifest.xml > /tmp/mana-manifest.txt
           grep -F 'ManaNotificationReceiver' /tmp/mana-manifest.txt
           grep -F 'android.permission.POST_NOTIFICATIONS' /tmp/mana-manifest.txt
           grep -F 'android.permission.SCHEDULE_EXACT_ALARM' /tmp/mana-manifest.txt
           grep -F 'android.permission.RECEIVE_BOOT_COMPLETED' /tmp/mana-manifest.txt
           grep -F 'windowSoftInputMode' /tmp/mana-manifest.txt
-
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: MANA-V10-WINDOW-FIX-${{ github.run_id }}
+          name: MANA-V11-SMART-NOTIFICATIONS-${{ github.run_id }}
           path: |
-            output/MANA-V10-WINDOW-FIX.apk
-            output/MANA-V10-WINDOW-FIX.sha256
+            output/MANA-V11-SMART-NOTIFICATIONS.apk
+            output/MANA-V11-SMART-NOTIFICATIONS.sha256
           if-no-files-found: error
 
