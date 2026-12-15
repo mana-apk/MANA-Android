@@ -35,14 +35,15 @@ jobs:
 
       - name: Prepare MANA project
         run: |
-          echo "edbac2221bd050f712dde1c4778552b712a4fd4a8c59e244a979483dcf581c85  MANA-iOS-Emoji-v9-Notifications.zip" | sha256sum -c -
+          echo "cea4cbf940abf0a2f09ca5106d8ed0b3c8e8870a9ec6e2695ad09a49f9276658  MANA-iOS-Emoji-v10-Window-Fix.zip" | sha256sum -c -
           mkdir -p www
 
-          unzip -q MANA-iOS-Emoji-v9-Notifications.zip -d www
+          unzip -q MANA-iOS-Emoji-v10-Window-Fix.zip -d www
 
           test -f www/index.html
           test -f www/assets/notifications/mana-notifications.js
           test -f www/native/android/install.py
+          test -f www/native/android/fix_window.py
           test -f www/assets/emojis/emoji-engine.js
           test -f www/assets/branding/logo-m.png
           test -f www/assets/branding/app-icon.png
@@ -103,6 +104,7 @@ jobs:
           assert 'id="mana-performance-v5"' in s, 'V5 performance patch missing'
           assert 'id="mana-study-session-v6"' in s and 'id="mana-study-session-modal"' in s, 'V6 study session patch missing'
           assert 'id="mana-profile-navigation-v7"' in s and "app.addListener('backButton'" in s, 'V7 profile/navigation missing'
+          assert 'id="mana-auth-window-v10"' in s and 'syncManaAuthViewport' in s, 'V10 auth viewport fix missing'
           assert 'id="mana-compact-pages-v8"' in s, 'V8 compact UI missing'
           assert 'modal-input-profile-avatar' not in s, 'Old avatar field remains'
           assert 'id="mana-startup"' in s, 'V3 web splash missing'
@@ -282,6 +284,7 @@ jobs:
       - name: Install native notification bridge
         run: |
           python3 www/native/android/install.py
+          python3 www/native/android/fix_window.py
           rm -rf www/native
           npx cap sync android
 
@@ -293,8 +296,8 @@ jobs:
 
           mkdir -p ../output
 
-          cp app/build/outputs/apk/debug/app-debug.apk ../output/MANA-V9-NOTIFICATIONS.apk
-          test -s ../output/MANA-V9-NOTIFICATIONS.apk
+          cp app/build/outputs/apk/debug/app-debug.apk ../output/MANA-V10-WINDOW-FIX.apk
+          test -s ../output/MANA-V10-WINDOW-FIX.apk
 
       - name: Verify branding, edge-to-edge and notifications INSIDE final APK
         run: |
@@ -306,7 +309,7 @@ jobs:
           import re
           from PIL import Image, ImageChops
 
-          apk = Path('output/MANA-V9-NOTIFICATIONS.apk')
+          apk = Path('output/MANA-V10-WINDOW-FIX.apk')
           www = Path('www')
           res = Path('android/app/src/main/res')
 
@@ -335,6 +338,7 @@ jobs:
               assert 'assets/public/native/android/install.py' not in names, 'Native source leaked into web assets'
               html = z.read('assets/public/index.html').decode('utf-8')
               assert 'id="mana-notifications-v9"' in html and 'manaInstallNativeNotifications()' in html
+              assert 'id="mana-auth-window-v10"' in html and 'syncManaAuthViewport' in html
 
               assert 'modal-input-profile-avatar' not in html
               for token in ['id="mana-compact-pages-v8"', 'id="mana-profile-navigation-v7"', "app.addListener('backButton'", 'mana-dialog-header', 'id="mana-startup"', 'assets/branding/logo-m.png',
@@ -372,24 +376,25 @@ jobs:
 
           digest = hashlib.sha256(apk.read_bytes()).hexdigest()
           print('VERIFIED APK SHA-256:', digest)
-          Path('output/MANA-V9-NOTIFICATIONS.sha256').write_text(
-              digest + '  MANA-V9-NOTIFICATIONS.apk\n', encoding='utf-8')
+          Path('output/MANA-V10-WINDOW-FIX.sha256').write_text(
+              digest + '  MANA-V10-WINDOW-FIX.apk\n', encoding='utf-8')
           PY
 
       - name: Verify native notification manifest
         run: |
-          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump xmltree output/MANA-V9-NOTIFICATIONS.apk AndroidManifest.xml > /tmp/mana-manifest.txt
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump xmltree output/MANA-V10-WINDOW-FIX.apk AndroidManifest.xml > /tmp/mana-manifest.txt
           grep -F 'ManaNotificationReceiver' /tmp/mana-manifest.txt
           grep -F 'android.permission.POST_NOTIFICATIONS' /tmp/mana-manifest.txt
           grep -F 'android.permission.SCHEDULE_EXACT_ALARM' /tmp/mana-manifest.txt
           grep -F 'android.permission.RECEIVE_BOOT_COMPLETED' /tmp/mana-manifest.txt
+          grep -F 'windowSoftInputMode' /tmp/mana-manifest.txt
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: MANA-V9-NOTIFICATIONS-${{ github.run_id }}
+          name: MANA-V10-WINDOW-FIX-${{ github.run_id }}
           path: |
-            output/MANA-V9-NOTIFICATIONS.apk
-            output/MANA-V9-NOTIFICATIONS.sha256
+            output/MANA-V10-WINDOW-FIX.apk
+            output/MANA-V10-WINDOW-FIX.sha256
           if-no-files-found: error
 
