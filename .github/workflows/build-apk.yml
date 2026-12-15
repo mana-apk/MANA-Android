@@ -35,6 +35,7 @@ jobs:
 
       - name: Prepare MANA project
         run: |
+          echo "16f48fea266c4c2cf46a85ccbfc286c5ffb6857579c50cdb6b327466eb38b481  MANA-iOS-Emoji-v3-Splash.zip" | sha256sum -c -
           mkdir -p www
 
           unzip -q MANA-iOS-Emoji-v3-Splash.zip -d www
@@ -88,6 +89,9 @@ jobs:
               '<link rel="stylesheet" href="assets/fonts/vazirmatn/index.css">\n</head>',
               1
           )
+
+          assert 'id="mana-startup"' in s, 'V3 web splash missing'
+          assert 'assets/branding/logo-m.png' in s, 'V3 logo missing'
 
           p.write_text(s, encoding='utf-8')
           PY
@@ -218,12 +222,77 @@ jobs:
 
           mkdir -p ../output
 
-          cp app/build/outputs/apk/debug/app-debug.apk ../output/MANA.apk
+          cp app/build/outputs/apk/debug/app-debug.apk ../output/MANA-V3-BRANDED.apk
+          test -s ../output/MANA-V3-BRANDED.apk
+
+      - name: Verify branding INSIDE final APK
+        run: |
+          .mana-branding-venv/bin/python - <<'PY'
+          from pathlib import Path
+          from zipfile import ZipFile
+          from io import BytesIO
+          import hashlib
+          import re
+          from PIL import Image, ImageChops
+
+          apk = Path('output/MANA-V3-BRANDED.apk')
+          www = Path('www')
+          res = Path('android/app/src/main/res')
+
+          with ZipFile(apk) as z:
+              names = z.namelist()
+              for rel in ['index.html', 'assets/branding/logo-m.png',
+                          'assets/branding/app-icon.png',
+                          'assets/branding/app-icon-square.png']:
+                  entry = 'assets/public/' + rel
+                  if z.read(entry) != (www / rel).read_bytes():
+                      raise RuntimeError('Packaged file mismatch: ' + entry)
+                  print('VERIFIED:', entry)
+
+              html = z.read('assets/public/index.html').decode('utf-8')
+              for token in ['id="mana-startup"', 'assets/branding/logo-m.png',
+                            'rel="icon"']:
+                  if token not in html:
+                      raise RuntimeError('Missing HTML branding: ' + token)
+
+              for density in ['mdpi', 'hdpi', 'xhdpi', 'xxhdpi', 'xxxhdpi']:
+                  for kind, filenames in [
+                      ('mipmap', ['ic_launcher.png', 'ic_launcher_round.png',
+                                  'ic_launcher_foreground.png']),
+                      ('drawable', ['mana_splash_mark.png'])
+                  ]:
+                      for filename in filenames:
+                          pattern = (r'res/' + kind + '-' + density +
+                                     r'(?:-v[0-9]+)?/' + re.escape(filename))
+                          matches = [n for n in names if re.fullmatch(pattern, n)]
+                          if len(matches) != 1:
+                              raise RuntimeError('Missing or ambiguous APK resource: ' + pattern)
+                          actual = Image.open(BytesIO(z.read(matches[0]))).convert('RGBA')
+                          expected = Image.open(res / (kind + '-' + density) / filename).convert('RGBA')
+                          if actual.size != expected.size:
+                              raise RuntimeError('Incorrect image size: ' + matches[0])
+                          # Compare visible pixels, ignoring RGB values hidden by transparency.
+                          def visible(img):
+                              bg = Image.new('RGBA', img.size, (255, 255, 255, 255))
+                              return Image.alpha_composite(bg, img).convert('RGB')
+                          if ImageChops.difference(visible(actual), visible(expected)).getbbox():
+                              raise RuntimeError('Wrong branding pixels: ' + matches[0])
+                          if ImageChops.difference(actual.getchannel('A'), expected.getchannel('A')).getbbox():
+                              raise RuntimeError('Wrong image alpha: ' + matches[0])
+                          print('VERIFIED:', matches[0])
+
+          digest = hashlib.sha256(apk.read_bytes()).hexdigest()
+          print('VERIFIED APK SHA-256:', digest)
+          Path('output/MANA-V3-BRANDED.sha256').write_text(
+              digest + '  MANA-V3-BRANDED.apk\n', encoding='utf-8')
+          PY
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: MANA-Android-APK
-          path: output/MANA.apk
+          name: MANA-V3-BRANDED-${{ github.run_id }}
+          path: |
+            output/MANA-V3-BRANDED.apk
+            output/MANA-V3-BRANDED.sha256
           if-no-files-found: error
 
