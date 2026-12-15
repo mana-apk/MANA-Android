@@ -94,3 +94,136 @@ jobs:
 
           cat > capacitor.config.json <<'JSON'
           {
+            "appId": "com.mana.study",
+            "appName": "MANA",
+            "webDir": "www",
+            "server": {
+              "androidScheme": "https",
+              "cleartext": false
+            }
+          }
+          JSON
+
+          npx cap add android
+          npx cap sync android
+
+      - name: Generate MANA launcher icon and native splash
+        run: |
+          python3 -m venv .mana-branding-venv
+          .mana-branding-venv/bin/python -m pip install Pillow==11.3.0
+
+          .mana-branding-venv/bin/python - <<'PY'
+          from pathlib import Path
+          from PIL import Image, ImageDraw
+          import xml.etree.ElementTree as ET
+
+          src = Path('www/assets/branding')
+          res = Path('android/app/src/main/res')
+          bg = '#B9A1E9'
+          artwork = Image.open(src / 'app-icon-square.png').convert('RGB')
+          mark = Image.open(src / 'logo-m.png').convert('RGBA')
+          mark = mark.crop(mark.getbbox())
+          lanczos = Image.Resampling.LANCZOS
+
+          # Legacy launcher icons and round icons at all Android densities.
+          # Adaptive artwork is inset, with edge pixels extended to fill
+          # the entire layer, so common launcher masks retain the M.
+          n = 1024
+          inner = 800
+          pad = (n - inner) // 2
+          center = artwork.resize((inner, inner), lanczos)
+          adaptive = Image.new('RGB', (n, n))
+          adaptive.paste(center, (pad, pad))
+          adaptive.paste(center.crop((0, 0, 1, inner)).resize((pad, inner)), (0, pad))
+          adaptive.paste(center.crop((inner-1, 0, inner, inner)).resize((pad, inner)), (pad+inner, pad))
+          adaptive.paste(adaptive.crop((0, pad, n, pad+1)).resize((n, pad)), (0, 0))
+          adaptive.paste(adaptive.crop((0, pad+inner-1, n, pad+inner)).resize((n, pad)), (0, pad+inner))
+
+          for density, icon_px, layer_px in [
+              ('mdpi', 48, 108), ('hdpi', 72, 162),
+              ('xhdpi', 96, 216), ('xxhdpi', 144, 324),
+              ('xxxhdpi', 192, 432)
+          ]:
+              folder = res / ('mipmap-' + density)
+              folder.mkdir(parents=True, exist_ok=True)
+              icon = artwork.resize((icon_px, icon_px), lanczos)
+              icon.save(folder / 'ic_launcher.png')
+              large = artwork.convert('RGBA').resize((icon_px*4, icon_px*4), lanczos)
+              mask = Image.new('L', large.size, 0)
+              ImageDraw.Draw(mask).ellipse((0, 0, large.width-1, large.height-1), fill=255)
+              large.putalpha(mask)
+              large.resize((icon_px, icon_px), lanczos).save(folder / 'ic_launcher_round.png')
+              adaptive.resize((layer_px, layer_px), lanczos).save(folder / 'ic_launcher_foreground.png')
+
+          # Replace adaptive icon XML and reference a branded fallback color.
+          anydpi = res / 'mipmap-anydpi-v26'
+          anydpi.mkdir(parents=True, exist_ok=True)
+          adaptive_xml = '''<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+              <background android:drawable="@color/mana_splash_background" />
+              <foreground android:drawable="@mipmap/ic_launcher_foreground" />
+          </adaptive-icon>'''
+          for name in ('ic_launcher.xml', 'ic_launcher_round.xml'):
+              (anydpi / name).write_text(adaptive_xml, encoding='utf-8')
+
+          # Android 12+ expects a centered icon inside a circular safe zone.
+          # 150 dp max artwork width on a transparent 288 dp canvas.
+          for density, scale in [('mdpi', 1), ('hdpi', 1.5), ('xhdpi', 2), ('xxhdpi', 3), ('xxxhdpi', 4)]:
+              folder = res / ('drawable-' + density)
+              folder.mkdir(parents=True, exist_ok=True)
+              size = int(288 * scale)
+              width = int(150 * scale)
+              height = round(width * mark.height / mark.width)
+              logo = mark.resize((width, height), lanczos)
+              canvas = Image.new('RGBA', (size, size), (0, 0, 0, 0))
+              canvas.alpha_composite(logo, ((size-width)//2, (size-height)//2))
+              canvas.save(folder / 'mana_splash_mark.png')
+
+          values = res / 'values'
+          (values / 'mana_branding.xml').write_text(
+              '<resources><color name="mana_splash_background">' + bg + '</color></resources>',
+              encoding='utf-8'
+          )
+
+          # Update the launch theme in the Capacitor 8 Android template.
+          styles = values / 'styles.xml'
+          tree = ET.parse(styles)
+          root = tree.getroot()
+          launch = root.find("style[@name='AppTheme.NoActionBarLaunch']")
+          if launch is None:
+              raise RuntimeError('Capacitor launch theme not found')
+          launch.set('parent', 'Theme.SplashScreen')
+          for item in list(launch):
+              if item.get('name') in {
+                  'android:background', 'android:windowBackground',
+                  'windowSplashScreenBackground', 'windowSplashScreenAnimatedIcon',
+                  'postSplashScreenTheme'
+              }:
+                  launch.remove(item)
+          for name, value in {
+              'windowSplashScreenBackground': '@color/mana_splash_background',
+              'windowSplashScreenAnimatedIcon': '@drawable/mana_splash_mark',
+              'postSplashScreenTheme': '@style/AppTheme.NoActionBar'
+          }.items():
+              ET.SubElement(launch, 'item', {'name': name}).text = value
+          ET.indent(tree, space='    ')
+          tree.write(styles, encoding='utf-8', xml_declaration=True)
+          print('MANA launcher icon and native splash generated successfully.')
+          PY
+
+      - name: Build test APK
+        run: |
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon
+
+          mkdir -p ../output
+
+          cp app/build/outputs/apk/debug/app-debug.apk ../output/MANA.apk
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: MANA-Android-APK
+          path: output/MANA.apk
+          if-no-files-found: error
+
