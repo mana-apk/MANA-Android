@@ -1,3 +1,4 @@
+
 name: Build MANA APK
 
 on:
@@ -37,10 +38,13 @@ jobs:
         run: |
           mkdir -p www
 
-          unzip -q MANA-iOS-Emoji-v2.zip -d www
+          unzip -q MANA-iOS-Emoji-v3-Splash.zip -d www
 
           test -f www/index.html
           test -f www/assets/emojis/emoji-engine.js
+          test -f www/assets/branding/logo-m.png
+          test -f www/assets/branding/app-icon.png
+          test -f www/assets/branding/app-icon-square.png
 
           npm init -y
 
